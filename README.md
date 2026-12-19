@@ -1,116 +1,92 @@
-# Antigravity Remote
+# 反重力遥控（Antigravity Remote）
 
-**Your Antigravity IDE, in your pocket — with full-disk file transfer, resumable downloads, and live model switching.**
+**装在手机里的 Google Antigravity 桌面端遥控器——原生多选交互卡片、全盘文件双向互传、息屏断点下载、实时模型额度切换。**
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%2B%20Android-blue)](#requirements)
-[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](#quick-start-3-minutes)
-[![No Cloud PC](https://img.shields.io/badge/cloud%20PC-not%20required-success)](#you-do-not-need-a-cloud-pc)
-
----
-
-## What it looks like
-
-![App screens](docs/app-banner.png)
-
-*Conversation management · full-disk file manager · live model switching with remaining quota*
+[![开源协议: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![支持平台](https://img.shields.io/badge/平台-Windows%20%2B%20Android-blue)](#环境要求)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](#三分钟上手)
+[![无需云电脑](https://img.shields.io/badge/云电脑-非必须-success)](#不需要云电脑也能用)
 
 ---
 
-## What this is
+## 这是什么？
 
-A **native Android client** plus a **local Windows gateway** that puts your running Google Antigravity session on your phone. The IDE keeps running on the machine where your code lives — your phone just becomes a live remote for it.
+这是一个**原生安卓客户端 + 本地 Windows 网关**组合工具，让你出门在外也能用手机直接操控电脑上正在运行的 Google Antigravity IDE。代码和环境依然留在你的电脑上，手机就是一个顺手的无线遥控器。
 
-Unlike browser-only remotes, this one lets you **browse the entire disk** of your computer, **push and pull files in both directions**, and **download multi-GB artifacts with resume** while your screen is off.
+相比只能看网页的简易遥控，它把**电脑全盘文件浏览、双向互传、大文件息屏断点续传、原生多选/单选交互卡片**全都做进了手机 App 里。
 
-> **Want zero app install?** Use the companion project [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp) — it plugs Antigravity into the **Gemini app you already have** through Google's official custom MCP connector.
-
----
-
-## Why not just use Google's built-in Remote Control?
-
-Google shipped Remote Control in Aug 2026, and it is good. Here is the honest comparison — pick the one that fits your workflow.
-
-| | Google Remote Control | **Antigravity Remote (this repo)** |
-|---|---|---|
-| Interface | Browser page / home-screen PWA | Native Android app |
-| Full-disk browse (`C:\`, `D:\`, desktop) | — | ✅ |
-| Two-way file transfer phone ↔ PC | — | ✅ |
-| Resumable download (survives screen-off) | — | ✅ built-in foreground service |
-| Live model list + remaining quota | — | ✅ |
-| Simultaneous multi-machine routing | ✅ | per-instance via tunnel |
-| Chinese UI | partial | ✅ native |
-| Setup | zero | self-hosted, ~3 min |
-| Cost | subscription tier dependent | free, MIT |
-
-**Use the official one if** you only need to watch progress and approve actions in a browser.
-**Use this one if** you regularly move files, pull build artifacts, or need to read something off your desktop while away from it.
+> **不想装 App？** 还可以看看配套项目 [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp)——通过官方自定义 MCP 连接器，直接在 Gemini 手机 App 里远程调度电脑上的 Antigravity。
 
 ---
 
-## You do not need a cloud PC
+## v1.3.0 重点更新
 
-The old requirement was "an always-on cloud PC". That was wrong. You need **any Windows machine that is powered on** — a home desktop, an office PC, a mini PC, a laptop on a shelf, or a cloud PC if you happen to have one.
-
-The only thing that must stay alive is:
-
-1. Antigravity IDE open on that machine
-2. `python gateway.py` running
-3. one tunnel process
-
-Close the laptop lid and the session pauses. That's the whole constraint.
+- **修复等待态交互卡死 Bug**：当 AI 发起原生 `ask_question` 单选/多选问答（或挂起等待确认）时，旧版直接发文字消息只会被堵在队列里不执行，必须回到电脑端手动点一下才能解锁。
+- **新增原生交互按钮卡片**：手机聊天页直接渲染单选/多选卡片，支持多题、自动高亮「推荐」标签、自定义「其他补充说明」、折叠/展开、跳过/取消与一键提交；2.5 秒轮询刷新时不会清空已勾选项。
+- **打字自动解锁兜底**：即便不点卡片、直接语音或打字回复，网关也会在发送前自动解锁挂起的 `ask_question` 步骤，确保消息立刻被 AI 消费执行。
+- **升级安全防爆破锁**：新增 `auth_guard.py`，连续输错 5 次访问密码自动锁定 24 小时（本机删除 `server/auth_lock.json` 可立即解锁），并改为恒时比对与 fail-close 策略。
+- **同步其他近期能力**：原生项目列表与手机端新建项目、官方同款二级模型家族与周/5小时额度实时显示、相册按目录选图/拍照/多附件上传、全盘文件增删改查/复制剪切粘贴。
 
 ---
 
-## Requirements
+## 核心功能一览
 
-| Side | Needs |
+| 功能模块 | 说明 |
 |---|---|
-| Windows host | Windows 10/11, Python 3.9+, Google Antigravity IDE running |
-| Phone | Android 8.0+ |
-| Network | A tunnel — Cloudflare Tunnel (recommended) or any VPS + FRP |
-| Optional | A domain on Cloudflare (only for a stable URL; a free temp tunnel works for evaluation) |
+| 原生多选/单选卡片 | AI 弹出选项确认时，手机上直接勾选提交或跳过；直接打字也能自动解锁 |
+| 项目与会话管理 | 完整继承电脑端原生项目树、支持折叠展开、独立会话、手机端一键新建项目 |
+| 模型与额度切换 | 实时同步桌面端可用模型列表，二级家族档位（轻/中/重/超重）与周/5h 剩余额度一目了然 |
+| 全盘文件管理器 | 浏览桌面、`C:\`、`D:\` 等任意目录，支持新建文件夹、重命名、复制、剪切粘贴、删除 |
+| 双向传输与附件 | 手机相册按文件夹选图、拍照、多附件流式上传；对话里的 `file:///` 链接自动变成预览/下载卡片 |
+| 息屏断点续传下载 | 前台服务后台下载大文件，切走或锁屏不断流，默认保存在手机 `Download/反重力遥控/` |
+| 安全防爆破 | 网关默认仅监听 `127.0.0.1:18900`，全部接口强制口令校验，输错 5 次锁定 24 小时 |
 
 ---
 
-## Features
+## 不需要云电脑也能用
 
-- **Project & session management** — switch projects, expand history, start standalone conversations.
-- **Live model switching** — reads the model list and remaining quota from the desktop IDE in real time.
-- **Full-disk file manager** — browse desktop / `C:\` / `D:\` and any folder, upload from phone to the current directory, download from PC to phone.
-- **Streaming uploads** — attachments upload with a live progress bar into `<project>/_mobile_uploads/`.
-- **Resumable downloader** — authenticated chunked HTTP download in a foreground service; survives backgrounding, screen-off and network blips. Files land in `Download/AntigravityRemote/`.
-- **Chat UX** — long-press partial text selection, one-tap copy, and `file:///` links in AI replies auto-render as inline image previews or download cards.
+只要有一台**开着机并能联网的 Windows 电脑**就行——家里台式机、办公室电脑、迷你主机、合不上盖的笔记本、或者云电脑都可以。
+
+只需要让这 3 样东西保持运行：
+1. 电脑上的 Google Antigravity IDE 打开着
+2. `python gateway.py` 在后台跑着
+3. 一条内网穿透隧道（Cloudflare Tunnel、FRP 或 Tailscale 等）
 
 ---
 
-## Architecture
+## 架构示意
 
-![Dual-Channel Ecosystem](docs/dual-channel-ecosystem.png)
+![架构图](docs/architecture.svg)
 
-![Architecture](docs/architecture.svg)
-
+```text
+  手机（Android App）                         你的 Windows 电脑
+  ┌─────────────────┐    HTTPS / HTTP    ┌──────────────────────────────┐
+  │   反重力遥控 APK │ ─────────────────► │ Cloudflare Tunnel / FRP 隧道 │
+  │                 │                    │              │               │
+  │ • 对话与多选卡片  │ ◄───────────────── │              ▼               │
+  │ • 全盘文件互传    │       实时流       │  gateway.py  (:18900)        │
+  │ • 模型额度切换    │                    │       │ (密码 + 防爆破锁)     │
+  │ • 息屏断点下载    │                    │       ▼                      │
+  └─────────────────┘                    │  Antigravity LS RPC /        │
+                                         │  agentapi.bat → 本地 IDE     │
+                                         └──────────────────────────────┘
 ```
-  Phone (Android)                        Windows host
-  ┌───────────────┐   HTTPS     ┌──────────────────────────────┐
-  │ Antigravity   │ ──────────► │ cloudflared / FRP tunnel      │
-  │ Remote APK    │             │        │                      │
-  │               │ ◄────────── │        ▼                      │
-  │ • sessions    │   stream    │ gateway.py  :18900            │
-  │ • files ⇅     │             │        │  (auth_token)        │
-  │ • models      │             │        ▼                      │
-  │ • downloads   │             │ agentapi.bat → Antigravity IDE│
-  └───────────────┘             │        └── your workspace     │
-                                └──────────────────────────────┘
-```
-
-The gateway listens on loopback only. Nothing is exposed until you deliberately attach a tunnel, and every route requires `auth_token`.
 
 ---
 
-## Quick start (3 minutes)
+## 环境要求
 
-### 1. Host side
+| 端 | 要求 |
+|---|---|
+| 电脑端 | Windows 10/11，Python 3.9+，已安装并运行 Google Antigravity IDE |
+| 手机端 | Android 7.0+（推荐 Android 10 及以上） |
+| 网络穿透 | Cloudflare Tunnel（免费稳定，推荐）、自建 VPS + FRP、或 Tailscale 组网 |
+
+---
+
+## 三分钟上手
+
+### 第一步：启动电脑端网关
 
 ```bash
 cd server
@@ -118,125 +94,67 @@ pip install -r requirements.txt
 copy config.example.json config.json
 ```
 
-Edit `server/config.json`:
+打开 `server/config.json`，把密码改成你自己的强随机密码，工作区路径改成你的实际目录：
 
 ```json
 {
   "host": "127.0.0.1",
   "port": 18900,
-  "auth_token": "use-a-long-random-string",
+  "auth_token": "请改成你自己的长随机密码",
   "workspace_roots": ["D:\\YourWorkspace"],
   "default_model": "MODEL_PLACEHOLDER_M526"
 }
 ```
 
-Start Antigravity IDE first, then:
+先打开电脑上的 Antigravity IDE，然后启动网关：
 
 ```bash
 python gateway.py
 ```
 
-Optional keepalive helpers (silent, no console window): `watch_gateway.py`, `watch_cloudflared.py`, `launch_hidden.vbs`.
+> 想要开机静默无黑框后台保活，可以使用仓库自带的 `watch_gateway.py`、`watch_cloudflared.py` 和 `launch_hidden.vbs` 配合 Windows 计划任务运行。`watch_gateway.py` 还会在重启前自动清理已退出的陈旧 `hub_*.json`，避免探测死端口卡顿。
 
-### 2. Tunnel
+### 第二步：配置外网访问通道
 
-**Evaluation (free, random URL):**
+- **快速体验（临时免费地址）**：
+  ```bash
+  cloudflared tunnel --url http://127.0.0.1:18900
+  ```
+- **长期固定域名（推荐）**：在 Cloudflare 创建一个名为 `agy-remote` 的命名隧道指向 `http://127.0.0.1:18900`，并绑定自己的域名。
+- **FRP / 反向代理**：将本机 `18900` 端口映射到你的公网服务器，强烈建议套一层 HTTPS。
 
-```bash
-cloudflared tunnel --url http://127.0.0.1:18900
-```
+### 第三步：安装手机 App
 
-**Stable URL (recommended):** create a named tunnel `agy-remote` pointing at `http://127.0.0.1:18900`, attach your domain. `watch_cloudflared.py` already expects a tunnel named `agy-remote` — edit `CF_EXE` and the tunnel name if yours differ.
-
-**VPS + FRP alternative:** forward `18900` to your server and put HTTPS in front of it.
-
-### 3. Phone side
+直接下载 [Releases](https://github.com/zz327455573/antigravity-remote/releases) 中最新编译好的 APK，或者自己本地编译：
 
 ```bash
 cd android
 ./gradlew assembleDebug
 ```
 
-Install the APK, open settings, enter:
-
-- **Server URL** — your tunnel URL, e.g. `https://agy.example.com`
-- **Token** — the `auth_token` from `config.json`
-
-Done. The session list should populate immediately.
+安装打开后，点击右上角 `⚙` 设置：
+1. **网关地址**：填入你的隧道域名或 `http://你的IP:端口`
+2. **访问密码**：填入你在 `server/config.json` 中设置的 `auth_token`
+3. 点「保存并测试」，顶部变成绿色 **● 已连接云电脑** 就可以直接使用了。
 
 ---
 
-## Self-hosting checklist
+## 常见问题
 
-- [ ] `auth_token` is long and random (32+ chars) — it is the only gate in front of your entire disk
-- [ ] `workspace_roots` lists only folders you are willing to expose
-- [ ] tunnel URL is HTTPS (Cloudflare gives you this by default)
-- [ ] `config.json` is never committed — it is in `.gitignore`
-- [ ] rotate the token if you ever paste it into a screenshot
+**1. 密码连续输错被锁住了怎么办？**
+网关默认连续输错 5 次锁 24 小时。直接去电脑端删除 `server/auth_lock.json` 文件即可立刻解除锁定，不用重启网关。
 
----
+**2. AI 还在思考或正在等我确认选项，直接打字发消息会不会卡住？**
+从 v1.3.0 开始不会了：既可以直接在聊天页底部弹出的卡片上勾选并点「提交选择」，也可以直接语音/打字发送，网关会自动解锁等待中的 `ask_question` 步骤。
 
-## FAQ
+**3. 怎么让手机上直接弹出文件下载卡片？**
+让 AI 在回复里附带 `[文件名](file:///完整路径)` 链接，手机 App 会自动识别并渲染成图片预览 / 一键打开与下载卡片。
 
-**Does my computer have to stay on?**
-Yes. The agent runs locally; the phone is a remote for it. If the host sleeps, the session pauses.
-
-**Is this using my Antigravity credentials somewhere else?**
-No. The agent still runs inside Antigravity and consumes your normal quota. This project relays the local session over an authenticated tunnel — it does not take your OAuth token to a third-party agent runtime. If you want a path that goes through Google's officially supported integration surface instead, use [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp) (custom remote MCP connector).
-
-Note that Antigravity's Additional Terms restrict accessing the Service through third-party software. This is a self-hosted tool for your own machine; use it with that in mind and keep it off shared accounts.
-
-**Will an Antigravity update break it?**
-Possibly. The gateway talks to Antigravity's local `agentapi.bat` and per-window `hub_*.json` state files, which are internal interfaces. If a release changes them, the gateway needs a patch. Pin your IDE version if stability matters.
-
-**Android only?**
-Today, yes. The gateway is plain HTTP + JSON, so an iOS or web client is a weekend port — contributions welcome.
-
-**Does it work over 4G/5G?**
-Yes. Any network the tunnel is reachable from.
+**4. 安全提示**
+请务必设置足够复杂的 `auth_token`，不要把 `config.json`、`auth_lock.json` 上传到任何公开仓库，也不要在没有鉴权和 HTTPS 的情况下直接把 `18900` 端口裸露到公网。
 
 ---
 
-## Related
+## 开源协议
 
-- [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp) (v1.1.0) — drive Antigravity from the Gemini app via remote MCP with OAuth 2.1 + PKCE, 25s hard-capped receipts & 180s fingerprint auto-resume (zero install).
-- [antigravity-desktop-zh-cn](https://github.com/zz327455573/antigravity-desktop-zh-cn) — Simplified Chinese localization pack for the desktop app.
-
----
-
-## 中文说明
-
-**Antigravity Remote（反重力遥控器）** = 原生 Android 客户端 + Windows 本地 FastAPI 网关，把桌面端 Google Antigravity 的会话搬到手机上，并支持**全盘文件双向互传**与**断点续传下载**。
-
-### 门槛比想象中低：不需要云电脑
-
-任何一台**开着的 Windows 电脑**都行——家里台式机、店里电脑、闲置小主机、笔记本，都算。只要三件事活着：Antigravity IDE 开着、`python gateway.py` 跑着、隧道通着。
-
-### 与官方 Remote Control 的差别
-
-官方强在"零部署、浏览器即用"；本项目的真差异是四件官方没做的事：
-1. **全盘浏览** `C:\`、`D:\`、桌面任意目录
-2. **手机 ↔ 电脑双向传文件**
-3. **断点续传下载**，锁屏、切后台不断连
-4. **模型实时切换 + 剩余额度显示**
-
-### 三步跑起来
-
-1. **电脑端**：`cd server` → `pip install -r requirements.txt` → 复制 `config.example.json` 为 `config.json`，改 `auth_token` 和 `workspace_roots` → 先开 Antigravity，再 `python gateway.py`
-2. **隧道**：试用直接 `cloudflared tunnel --url http://127.0.0.1:18900`（免费随机域名）；长期用建一个名为 `agy-remote` 的命名隧道挂自己域名
-3. **手机端**：`cd android && ./gradlew assembleDebug`，装 APK，设置里填隧道地址 + `auth_token`
-
-> 想彻底不装 App？用配套项目 [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp)，直接在你手机已有的 Gemini 里通过官方自定义 MCP 连接器操控。
-
----
-
-## 🔒 Security
-
-- 切勿提交 `server/config.json`、真实域名、公网 IP 或任何令牌。  
-  Never commit `server/config.json`, private domains, public IPs, or tokens.
-- 网关默认只监听 `127.0.0.1`，不挂隧道就不对外暴露；挂了隧道后 `auth_token` 是唯一门禁，请务必用长随机串。  
-  The gateway binds loopback by default. Once a tunnel is attached, `auth_token` is the only gate in front of your filesystem — make it long and random.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+基于 [MIT License](LICENSE) 开源，欢迎自用与二次开发。

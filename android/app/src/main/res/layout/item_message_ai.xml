@@ -60,17 +60,44 @@
             android:visibility="gone" />
 
         <LinearLayout
+            android:id="@+id/layoutAiFooter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:gravity="end">
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvAiTime"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="start|center_vertical"
+                android:maxLines="1"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btnSelectAi"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:background="#F3F4F6"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="4dp"
+                android:text="✂ 片段选字"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/btnCopyAi"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="#F3F4F6"
-                android:paddingHorizontal="10dp"
+                android:paddingHorizontal="8dp"
                 android:paddingVertical="4dp"
                 android:text="📋 复制结果"
                 android:textColor="@color/text_secondary"

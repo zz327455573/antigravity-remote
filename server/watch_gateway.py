@@ -64,7 +64,44 @@ def is_gateway_listening() -> bool:
         return False
 
 
+
+def clean_stale_hub_files() -> None:
+    """清理 .gemini/antigravity/daemon 下进程已退出的陈旧 hub_*.json，防止重启后网关探测死端口超时"""
+    import json
+    daemon_dir = os.path.expandvars(r"%USERPROFILE%\.gemini\antigravity\daemon")
+    if not os.path.isdir(daemon_dir):
+        return
+    alive_pids = set()
+    kernel32 = ctypes.windll.kernel32
+    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap != -1:
+        try:
+            pe = PROCESSENTRY32W()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+            if kernel32.Process32FirstW(snap, ctypes.byref(pe)):
+                while True:
+                    alive_pids.add(int(pe.th32ProcessID))
+                    if not kernel32.Process32NextW(snap, ctypes.byref(pe)):
+                        break
+        finally:
+            kernel32.CloseHandle(snap)
+    if not alive_pids:
+        return
+    for fname in os.listdir(daemon_dir):
+        if not (fname.startswith("hub_") and fname.endswith(".json")):
+            continue
+        fpath = os.path.join(daemon_dir, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as f:
+                pid = json.load(f).get("pid")
+            if pid and int(pid) not in alive_pids:
+                os.remove(fpath)
+        except Exception:
+            pass
+
+
 def main():
+    clean_stale_hub_files()
     agy_on = is_process_running("Antigravity.exe")
     gw_on = is_gateway_listening()
 

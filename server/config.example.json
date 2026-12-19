@@ -1,7 +1,7 @@
 {
-  "host": "0.0.0.0",
+  "host": "127.0.0.1",
   "port": 18900,
-  "auth_token": "CHANGE_ME_STRONG_PASSWORD",
+  "auth_token": "请改成你自己的长随机密码",
   "workspace_roots": [
     "D:\\YourWorkspace"
   ],

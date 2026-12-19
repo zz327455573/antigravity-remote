@@ -1,5 +1,6 @@
 # Secrets & Runtime State
 server/config.json
+server/auth_lock.json
 server/oauth_store.json
 server/*.log
 server/*.pid
