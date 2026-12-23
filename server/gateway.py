@@ -859,21 +859,90 @@ def _get_native_projects(hub: Optional[Dict[str, Any]] = None) -> List[Dict[str,
     return projects
 
 
-def _load_summary_project_map() -> Dict[str, str]:
-    """从 Antigravity 原生 conversation_summaries.db 补充读取 conversation_id -> project_id 映射。"""
+def _parse_summary_ts(raw: str) -> float:
+    if not raw:
+        return 0.0
+    try:
+        s = raw.strip().replace(" ", "T")
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        # 截断超过 6 位的微秒/纳秒小数，兼容各版本 Python fromisoformat
+        s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+        return datetime.fromisoformat(s).timestamp()
+    except Exception:
+        return 0.0
+
+
+def _load_conversation_summaries() -> Dict[str, Dict[str, Any]]:
+    """从 Antigravity 原生 conversation_summaries.db 读取完整元数据（标题、项目、工作区、步数、父子层级）。"""
     db_path = ANTIGRAVITY_HOME / "conversation_summaries.db"
     if not db_path.exists():
         return {}
-    mapping: Dict[str, str] = {}
+    result: Dict[str, Dict[str, Any]] = {}
     try:
         conn = sqlite3.connect(str(db_path))
-        for cid, pid in conn.execute("SELECT conversation_id, project_id FROM conversation_summaries"):
-            if cid and pid and pid != "outside-of-project":
-                mapping[cid] = pid
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(conversation_summaries)")}
+        want = [
+            "conversation_id",
+            "title",
+            "preview",
+            "step_count",
+            "last_modified_time",
+            "workspace_uris",
+            "project_id",
+            "parent_conversation_id",
+            "nesting_depth",
+        ]
+        sel_cols = [c for c in want if c in cols]
+        if "conversation_id" not in sel_cols:
+            conn.close()
+            return {}
+        for row in conn.execute(f"SELECT {', '.join(sel_cols)} FROM conversation_summaries"):
+            rec = dict(zip(sel_cols, row))
+            cid = (rec.get("conversation_id") or "").strip()
+            if not cid:
+                continue
+            pid = (rec.get("project_id") or "").strip()
+            if pid == "outside-of-project":
+                pid = ""
+            ws_path = ""
+            raw_uris = (rec.get("workspace_uris") or "").strip()
+            if raw_uris:
+                try:
+                    parsed = json.loads(raw_uris)
+                    if isinstance(parsed, list) and parsed:
+                        ws_path = uri_to_win_path(str(parsed[0]))
+                except Exception:
+                    if raw_uris.startswith("file:///"):
+                        ws_path = uri_to_win_path(raw_uris)
+            parent_id = (rec.get("parent_conversation_id") or "").strip()
+            try:
+                depth = int(rec.get("nesting_depth") or 0)
+            except Exception:
+                depth = 0
+            try:
+                step_cnt = int(rec.get("step_count") or 0)
+            except Exception:
+                step_cnt = 0
+            result[cid] = {
+                "title": (rec.get("title") or "").strip(),
+                "preview": (rec.get("preview") or "").strip(),
+                "step_count": step_cnt,
+                "last_modified_time": (rec.get("last_modified_time") or "").strip(),
+                "sort_ts": _parse_summary_ts(rec.get("last_modified_time") or ""),
+                "workspace_path": ws_path,
+                "project_id": pid,
+                "is_subagent": bool(parent_id) or depth > 0,
+            }
         conn.close()
     except Exception:
         pass
-    return mapping
+    return result
+
+
+def _load_summary_project_map() -> Dict[str, str]:
+    """兼容旧调用：从 conversation_summaries.db 读取 conversation_id -> project_id 映射。"""
+    return {cid: m["project_id"] for cid, m in _load_conversation_summaries().items() if m.get("project_id")}
 
 
 @app.get("/api/projects")
@@ -1001,10 +1070,13 @@ def create_project(req: CreateProjectReq, _: None = Depends(verify_token)):
 def list_conversations(_: None = Depends(verify_token)):
     live_data = call_ls_rpc("GetAllCascadeTrajectories", {})
     live_map: Dict[str, Any] = live_data.get("trajectorySummaries", {})
-    summary_proj_map = _load_summary_project_map()
+    summaries = _load_conversation_summaries()
 
     items: Dict[str, Dict[str, Any]] = {}
     for cid, info in live_map.items():
+        smeta = summaries.get(cid) or {}
+        if smeta.get("is_subagent"):
+            continue
         meta = info.get("trajectoryMetadata") or {}
         workspaces = meta.get("workspaces") or []
         ws_path = ""
@@ -1012,23 +1084,26 @@ def list_conversations(_: None = Depends(verify_token)):
         if workspaces and isinstance(workspaces, list):
             ws_uri = workspaces[0].get("workspaceFolderAbsoluteUri", "")
             ws_path = uri_to_win_path(ws_uri)
-            if ws_path:
-                ws_name = os.path.basename(ws_path) or ws_path
+        if not ws_path:
+            ws_path = smeta.get("workspace_path") or ""
+        if ws_path:
+            ws_name = os.path.basename(ws_path) or ws_path
 
-        proj_id = (meta.get("projectId") or summary_proj_map.get(cid) or "").strip()
+        proj_id = (meta.get("projectId") or smeta.get("project_id") or "").strip()
         if proj_id == "outside-of-project":
             proj_id = ""
 
+        title = (info.get("summary") or smeta.get("title") or smeta.get("preview") or "").strip() or "未命名会话"
         items[cid] = {
             "id": cid,
-            "title": info.get("summary") or "未命名会话",
+            "title": title,
             "status": info.get("status", "CASCADE_RUN_STATUS_IDLE"),
-            "stepCount": info.get("stepCount", 0),
-            "lastModifiedTime": info.get("lastModifiedTime", ""),
+            "stepCount": info.get("stepCount", 0) or smeta.get("step_count", 0),
+            "lastModifiedTime": info.get("lastModifiedTime", "") or smeta.get("last_modified_time", ""),
             "workspacePath": ws_path,
             "workspaceName": ws_name,
             "projectId": proj_id,
-            "sortTs": 0.0,
+            "sortTs": _parse_summary_ts(info.get("lastModifiedTime", "")) or smeta.get("sort_ts", 0.0),
             "isLive": True,
         }
 
@@ -1036,24 +1111,35 @@ def list_conversations(_: None = Depends(verify_token)):
     if CONVERSATIONS_DIR.exists():
         for db_path in CONVERSATIONS_DIR.glob("*.db"):
             cid = db_path.stem
+            smeta = summaries.get(cid) or {}
+            if smeta.get("is_subagent"):
+                continue
             mtime = db_path.stat().st_mtime
             if cid in items:
-                items[cid]["sortTs"] = mtime
+                if items[cid]["sortTs"] <= 0.0:
+                    items[cid]["sortTs"] = mtime
                 continue
-            tmeta = read_transcript_summary(cid)
-            ws_path = extract_db_workspace(db_path)
+            title = (smeta.get("title") or smeta.get("preview") or "").strip()
+            step_cnt = smeta.get("step_count", 0)
+            if not title:
+                tmeta = read_transcript_summary(cid)
+                title = tmeta["title"] or f"历史会话 {cid[:8]}"
+                if not step_cnt:
+                    step_cnt = tmeta["step_count"]
+            ws_path = smeta.get("workspace_path") or extract_db_workspace(db_path)
             ws_name = os.path.basename(ws_path) if ws_path else ""
-            proj_id = summary_proj_map.get(cid, "")
+            proj_id = smeta.get("project_id", "")
+            sort_ts = smeta.get("sort_ts") or mtime
             items[cid] = {
                 "id": cid,
-                "title": tmeta["title"] or f"历史会话 {cid[:8]}",
+                "title": title,
                 "status": "CASCADE_RUN_STATUS_IDLE",
-                "stepCount": tmeta["step_count"],
-                "lastModifiedTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
+                "stepCount": step_cnt,
+                "lastModifiedTime": smeta.get("last_modified_time") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime)),
                 "workspacePath": ws_path,
                 "workspaceName": ws_name,
                 "projectId": proj_id,
-                "sortTs": mtime,
+                "sortTs": sort_ts,
                 "isLive": False,
             }
 
