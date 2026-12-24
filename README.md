@@ -16,6 +16,8 @@
 相比只能看网页的简易遥控，它把**电脑全盘文件浏览、双向互传、大文件息屏断点续传、原生多选/单选交互卡片**全都做进了手机 App 里。
 
 > **不想装 App？** 还可以看看配套项目 [**antigravity-gemini-mcp**](https://github.com/zz327455573/antigravity-gemini-mcp)——通过官方自定义 MCP 连接器，直接在 Gemini 手机 App 里远程调度电脑上的 Antigravity。
+>
+> **也在用 DeepSeek Harness？** 欢迎看同源姊妹项目 [**DeepSeek 遥控器（deepseek-harness-remote）**](https://github.com/zz327455573/deepseek-harness-remote)——可与本网关共用同一条域名和密码，手机端支持 ETag 304 零流量高速同步与全盘文件互传。
 
 ---
 
