@@ -487,15 +487,21 @@ public class Adapters {
 
             boolean hasContent = item.content != null && !item.content.isEmpty();
             if (hasContent) {
-                if (!item.content.equals(h.tvContent.getTag())) {
-                    setTextWithClickableLinks(h.tvContent, item.content, 0xFF1A73E8);
-                    h.tvContent.setTag(item.content);
+                h.tvContent.setVisibility(View.GONE);
+                h.layoutMarkdown.setVisibility(View.VISIBLE);
+                if (!item.content.equals(h.layoutMarkdown.getTag())) {
+                    MarkdownMessageRenderer.render(h.layoutMarkdown, item.content, 0xFF1A73E8, 0xFFEBF2FC);
+                    h.layoutMarkdown.setTag(item.content);
                 }
                 h.btnCopy.setVisibility(View.VISIBLE);
                 h.btnSelect.setVisibility(View.VISIBLE);
                 h.btnCopy.setOnClickListener(v -> copyText(v.getContext(), item.content));
                 h.btnSelect.setOnClickListener(v -> showTextSelectDialog(v.getContext(), item.content));
             } else {
+                h.layoutMarkdown.removeAllViews();
+                h.layoutMarkdown.setTag(null);
+                h.layoutMarkdown.setVisibility(View.GONE);
+                h.tvContent.setVisibility(View.VISIBLE);
                 h.tvContent.setText("⏳ 正在执行操作...");
                 h.tvContent.setTag(null);
                 h.btnCopy.setVisibility(View.GONE);
@@ -520,7 +526,12 @@ public class Adapters {
                 resetSelectable(((UserVH) holder).tvContent);
             } else if (holder instanceof AiVH) {
                 AiVH ah = (AiVH) holder;
-                resetSelectable(ah.tvContent);
+                if (ah.tvContent.getVisibility() == View.VISIBLE) {
+                    resetSelectable(ah.tvContent);
+                }
+                if (ah.layoutMarkdown.getVisibility() == View.VISIBLE) {
+                    MarkdownMessageRenderer.resetSelectableInTree(ah.layoutMarkdown);
+                }
                 if (ah.tvProcessDetail.getVisibility() == View.VISIBLE) {
                     resetSelectable(ah.tvProcessDetail);
                 }
@@ -936,12 +947,13 @@ public class Adapters {
 
         static class AiVH extends RecyclerView.ViewHolder {
             TextView tvProcessToggle, tvProcessDetail, tvContent, tvTime, btnCopy, btnSelect;
-            LinearLayout layoutAttachments, layoutFooter;
+            LinearLayout layoutMarkdown, layoutAttachments, layoutFooter;
             AiVH(View v) {
                 super(v);
                 tvProcessToggle = v.findViewById(R.id.tvProcessToggle);
                 tvProcessDetail = v.findViewById(R.id.tvProcessDetail);
                 tvContent = v.findViewById(R.id.tvAiContent);
+                layoutMarkdown = v.findViewById(R.id.layoutAiMarkdown);
                 tvTime = v.findViewById(R.id.tvAiTime);
                 btnCopy = v.findViewById(R.id.btnCopyAi);
                 btnSelect = v.findViewById(R.id.btnSelectAi);

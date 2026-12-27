@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.View;
 import android.webkit.MimeTypeMap;
@@ -154,6 +155,59 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             });
+
+    private String pendingDownloadRemotePath = null;
+    private TextView tvSettingsDownloadDir = null;
+
+    private final ActivityResultLauncher<Intent> downloadDirPickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                String pendingPath = pendingDownloadRemotePath;
+                pendingDownloadRemotePath = null;
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri treeUri = result.getData().getData();
+                    if (treeUri != null) {
+                        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+                        try {
+                            getContentResolver().takePersistableUriPermission(treeUri, flags);
+                        } catch (Exception ignored) {
+                        }
+                        String label = ApiClient.formatTreeUriLabel(treeUri);
+                        api.saveDownloadTreeUri(treeUri.toString(), label);
+                        if (tvSettingsDownloadDir != null) {
+                            tvSettingsDownloadDir.setText("当前位置：" + api.getDownloadDirDisplayName());
+                        }
+                        if (pendingPath != null && !pendingPath.isEmpty()) {
+                            downloadRemoteFile(pendingPath);
+                        } else {
+                            Toast.makeText(this, "已设置下载文件夹：" + label, Toast.LENGTH_LONG).show();
+                        }
+                    }
+                }
+            });
+
+    private void launchDownloadDirPicker(String downloadPathAfterPick) {
+        pendingDownloadRemotePath = downloadPathAfterPick;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            String curTree = api.getDownloadTreeUri();
+            if (curTree != null && !curTree.isEmpty()) {
+                try {
+                    intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(curTree));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        try {
+            downloadDirPickerLauncher.launch(intent);
+        } catch (Exception e) {
+            pendingDownloadRemotePath = null;
+            Toast.makeText(this, "系统不支持文件夹选择: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
 
     private final ActivityResultLauncher<Uri> cameraLauncher =
             registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
@@ -1406,7 +1460,48 @@ public class MainActivity extends AppCompatActivity {
         etToken.setText(api.getToken());
         box.addView(etToken);
 
-        new AlertDialog.Builder(this)
+        TextView tvDlTitle = new TextView(this);
+        tvDlTitle.setText("📁 手机下载保存文件夹");
+        tvDlTitle.setTextSize(13f);
+        tvDlTitle.setTextColor(0xFF1F2937);
+        tvDlTitle.setPadding(0, 24, 0, 4);
+        box.addView(tvDlTitle);
+
+        TextView tvDlDir = new TextView(this);
+        tvDlDir.setText("当前位置：" + api.getDownloadDirDisplayName());
+        tvDlDir.setTextSize(12f);
+        tvDlDir.setTextColor(0xFF6B7280);
+        tvDlDir.setPadding(0, 0, 0, 8);
+        box.addView(tvDlDir);
+        tvSettingsDownloadDir = tvDlDir;
+
+        LinearLayout dlBtnRow = new LinearLayout(this);
+        dlBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        dlBtnRow.setPadding(0, 0, 0, 8);
+
+        MaterialButton btnPickDlDir = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnPickDlDir.setText("📂 选择文件夹");
+        btnPickDlDir.setTextSize(12);
+        btnPickDlDir.setOnClickListener(v -> launchDownloadDirPicker(null));
+
+        MaterialButton btnResetDlDir = new MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        btnResetDlDir.setText("↩ 恢复默认");
+        btnResetDlDir.setTextSize(12);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.setMarginStart(16);
+        btnResetDlDir.setLayoutParams(rlp);
+        btnResetDlDir.setOnClickListener(v -> {
+            api.clearDownloadTreeUri();
+            tvDlDir.setText("当前位置：" + api.getDownloadDirDisplayName());
+            Toast.makeText(this, "已恢复默认下载目录", Toast.LENGTH_SHORT).show();
+        });
+
+        dlBtnRow.addView(btnPickDlDir);
+        dlBtnRow.addView(btnResetDlDir);
+        box.addView(dlBtnRow);
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
                 .setTitle("连接云电脑设置")
                 .setView(box)
                 .setPositiveButton("保存并测试", (d, w) -> {
@@ -1414,7 +1509,9 @@ public class MainActivity extends AppCompatActivity {
                     checkConnectionAndLoad();
                 })
                 .setNegativeButton("取消", null)
-                .show();
+                .create();
+        dlg.setOnDismissListener(d -> tvSettingsDownloadDir = null);
+        dlg.show();
     }
 
     private String formatModelTierLabel(String raw, boolean compactForButton) {
@@ -1786,7 +1883,8 @@ public class MainActivity extends AppCompatActivity {
         String[] actions = {
                 "🤖 附加到对话发给 AI",
                 "👁 直接打开（调用手机程序）",
-                "⬇ 下载保存到手机"
+                "⬇ 下载到：" + api.getDownloadDirDisplayName(),
+                "📁 自定义文件夹并下载..."
         };
         new AlertDialog.Builder(this)
                 .setTitle(filename)
@@ -1795,8 +1893,10 @@ public class MainActivity extends AppCompatActivity {
                         attachCloudFileForChat(remotePath);
                     } else if (which == 1) {
                         openRemoteFile(remotePath);
-                    } else {
+                    } else if (which == 2) {
                         downloadRemoteFile(remotePath);
+                    } else {
+                        launchDownloadDirPicker(remotePath);
                     }
                 })
                 .setNegativeButton("取消", null)
@@ -1808,7 +1908,8 @@ public class MainActivity extends AppCompatActivity {
         String[] actions = {
                 "🤖 附加到对话发给 AI",
                 "👁 直接打开（调用手机程序）",
-                "⬇ 下载保存到手机",
+                "⬇ 下载到：" + api.getDownloadDirDisplayName(),
+                "📁 自定义文件夹并下载...",
                 "📋 复制文件",
                 "✂ 剪切（移动）文件",
                 "✏ 重命名",
@@ -1824,16 +1925,18 @@ public class MainActivity extends AppCompatActivity {
                     } else if (which == 2) {
                         downloadRemoteFile(remotePath);
                     } else if (which == 3) {
+                        launchDownloadDirPicker(remotePath);
+                    } else if (which == 4) {
                         fileClipPath = remotePath;
                         fileClipIsCut = false;
                         Toast.makeText(this, "已复制，进入目标目录点粘贴", Toast.LENGTH_SHORT).show();
                         browseFolder(parentDir);
-                    } else if (which == 4) {
+                    } else if (which == 5) {
                         fileClipPath = remotePath;
                         fileClipIsCut = true;
                         Toast.makeText(this, "已剪切，进入目标目录点粘贴", Toast.LENGTH_SHORT).show();
                         browseFolder(parentDir);
-                    } else if (which == 5) {
+                    } else if (which == 6) {
                         showRenameFileDialog(remotePath, parentDir);
                     } else {
                         confirmDeleteRemote(remotePath, false, parentDir);
@@ -2092,6 +2195,6 @@ public class MainActivity extends AppCompatActivity {
     private void downloadRemoteFile(String remotePath) {
         String filename = extractRemoteFileName(remotePath);
         DownloadService.startDownload(this, remotePath);
-        Toast.makeText(this, "已开启后台下载: " + filename + "（请在通知栏查看进度）", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "已开启后台下载: " + filename + " → " + api.getDownloadDirShortName() + "（通知栏看进度）", Toast.LENGTH_LONG).show();
     }
 }

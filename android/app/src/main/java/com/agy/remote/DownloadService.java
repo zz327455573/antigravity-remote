@@ -15,6 +15,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
@@ -174,11 +175,11 @@ public class DownloadService extends Service {
         }
 
         try {
-            Uri savedUri = saveToPublicDownloads(tmpFile, filename);
+            SaveResult saved = saveDownloadedFile(api, tmpFile, filename);
             tmpFile.delete();
 
             Intent openIntent = new Intent(Intent.ACTION_VIEW);
-            openIntent.setDataAndType(savedUri, guessMime(filename));
+            openIntent.setDataAndType(saved.openUri, guessMime(filename));
             openIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             PendingIntent pi = PendingIntent.getActivity(
                     this, notifId, openIntent,
@@ -187,11 +188,11 @@ public class DownloadService extends Service {
             NotificationCompat.Builder doneNotif = new NotificationCompat.Builder(this, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_app_logo)
                     .setContentTitle("下载完成: " + filename)
-                    .setContentText("已保存到 Download/反重力遥控，点击打开")
+                    .setContentText("已保存到 " + saved.dirLabel + "，点击打开")
                     .setContentIntent(pi)
                     .setAutoCancel(true);
             nm.notify(notifId + 10000, doneNotif.build());
-            mainHandler.post(() -> Toast.makeText(this, "下载完成: Download/反重力遥控/" + filename, Toast.LENGTH_LONG).show());
+            mainHandler.post(() -> Toast.makeText(this, "下载完成: " + saved.dirLabel + "/" + filename, Toast.LENGTH_LONG).show());
         } catch (Exception e) {
             mainHandler.post(() -> Toast.makeText(this, "保存文件失败: " + e.getMessage(), Toast.LENGTH_LONG).show());
         }
@@ -211,6 +212,70 @@ public class DownloadService extends Service {
                     .setContentText("已下载 " + formatSize(downloaded));
         }
         nm.notify(notifId, b.build());
+    }
+
+    private static class SaveResult {
+        final Uri openUri;
+        final String dirLabel;
+
+        SaveResult(Uri openUri, String dirLabel) {
+            this.openUri = openUri;
+            this.dirLabel = dirLabel;
+        }
+    }
+
+    private SaveResult saveDownloadedFile(ApiClient api, File src, String filename) throws Exception {
+        String customTreeStr = api.getDownloadTreeUri();
+        if (customTreeStr != null && !customTreeStr.isEmpty()) {
+            try {
+                Uri treeUri = Uri.parse(customTreeStr);
+                String dirLabel = api.getDownloadDirShortName();
+                Uri openUri = saveToCustomTree(treeUri, src, filename);
+                return new SaveResult(openUri, dirLabel);
+            } catch (SecurityException se) {
+                api.clearDownloadTreeUri();
+                mainHandler.post(() -> Toast.makeText(this, "自定义文件夹权限已失效，已自动保存到默认目录", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(this, "自定义文件夹写入失败，已回退默认目录", Toast.LENGTH_LONG).show());
+            }
+        }
+        Uri defaultUri = saveToPublicDownloads(src, filename);
+        return new SaveResult(defaultUri, ApiClient.DEFAULT_DOWNLOAD_DIR_NAME);
+    }
+
+    private Uri saveToCustomTree(Uri treeUri, File src, String filename) throws Exception {
+        ContentResolver cr = getContentResolver();
+        String treeDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId);
+        String mime = guessMime(filename);
+        Uri docUri = DocumentsContract.createDocument(cr, parentDocUri, mime, filename);
+        if (docUri == null) {
+            throw new Exception("无法在目标文件夹创建文件");
+        }
+        try (InputStream is = new FileInputStream(src);
+             OutputStream os = cr.openOutputStream(docUri, "w")) {
+            if (os == null) throw new Exception("无法打开目标文件输出流");
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                os.write(buf, 0, n);
+            }
+        }
+        if (filename.toLowerCase().endsWith(".apk")) {
+            File openDir = new File(getCacheDir(), "dl_open");
+            if (!openDir.exists()) openDir.mkdirs();
+            File copy = new File(openDir, filename);
+            try (InputStream is = new FileInputStream(src);
+                 FileOutputStream fos = new FileOutputStream(copy)) {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    fos.write(buf, 0, n);
+                }
+            }
+            return FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", copy);
+        }
+        return docUri;
     }
 
     private Uri saveToPublicDownloads(File src, String filename) throws Exception {

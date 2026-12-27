@@ -48,7 +48,15 @@
             android:lineSpacingMultiplier="1.2"
             android:textColor="@color/text_primary"
             android:textIsSelectable="true"
-            android:textSize="15sp" />
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <!-- Markdown 富文本与表格容器 -->
+        <LinearLayout
+            android:id="@+id/layoutAiMarkdown"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
 
         <!-- AI 回复里附带的文件/图片卡片 -->
         <LinearLayout

@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.DocumentsContract;
 
 import org.json.JSONObject;
 
@@ -31,6 +32,9 @@ public class ApiClient {
     private static final String KEY_MODEL_LABEL = "selected_model_label";
     private static final String KEY_PROJECT_PATH = "selected_project_path";
     private static final String KEY_PROJECT_NAME = "selected_project_name";
+    private static final String KEY_DOWNLOAD_TREE_URI = "custom_download_tree_uri";
+    private static final String KEY_DOWNLOAD_DIR_LABEL = "custom_download_dir_label";
+    public static final String DEFAULT_DOWNLOAD_DIR_NAME = "Download/反重力遥控";
 
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
@@ -107,6 +111,62 @@ public class ApiClient {
                 .putString(KEY_BASE_URL, clean)
                 .putString(KEY_TOKEN, token.trim())
                 .apply();
+    }
+
+    public String getDownloadTreeUri() {
+        return prefs.getString(KEY_DOWNLOAD_TREE_URI, "");
+    }
+
+    public String getDownloadDirShortName() {
+        String tree = getDownloadTreeUri();
+        if (tree != null && !tree.isEmpty()) {
+            String label = prefs.getString(KEY_DOWNLOAD_DIR_LABEL, "");
+            if (label != null && !label.isEmpty()) return label;
+            return "自定义文件夹";
+        }
+        return DEFAULT_DOWNLOAD_DIR_NAME;
+    }
+
+    public String getDownloadDirDisplayName() {
+        String tree = getDownloadTreeUri();
+        if (tree != null && !tree.isEmpty()) {
+            return getDownloadDirShortName();
+        }
+        return DEFAULT_DOWNLOAD_DIR_NAME + "（默认）";
+    }
+
+    public void saveDownloadTreeUri(String uriString, String label) {
+        prefs.edit()
+                .putString(KEY_DOWNLOAD_TREE_URI, uriString != null ? uriString.trim() : "")
+                .putString(KEY_DOWNLOAD_DIR_LABEL, label != null ? label.trim() : "")
+                .apply();
+    }
+
+    public void clearDownloadTreeUri() {
+        prefs.edit()
+                .remove(KEY_DOWNLOAD_TREE_URI)
+                .remove(KEY_DOWNLOAD_DIR_LABEL)
+                .apply();
+    }
+
+    public static String formatTreeUriLabel(Uri treeUri) {
+        if (treeUri == null) return "自定义文件夹";
+        try {
+            String docId = DocumentsContract.getTreeDocumentId(treeUri);
+            if (docId != null && !docId.isEmpty()) {
+                int colon = docId.indexOf(':');
+                if (colon >= 0) {
+                    String vol = docId.substring(0, colon);
+                    String rel = docId.substring(colon + 1);
+                    String prefix = "primary".equalsIgnoreCase(vol) ? "内部存储" : ("SD卡(" + vol + ")");
+                    return rel.isEmpty() ? (prefix + "/根目录") : (prefix + "/" + rel);
+                }
+                return docId;
+            }
+        } catch (Exception ignored) {
+        }
+        String last = treeUri.getLastPathSegment();
+        return (last != null && !last.isEmpty()) ? last : "自定义文件夹";
     }
 
     public String getSelectedModel() {
