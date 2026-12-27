@@ -65,6 +65,10 @@ public class MainActivity extends AppCompatActivity {
     private DrawerLayout drawerLayout;
     private TextView tvTitle, tvSubtitle, tvRunningBanner, tvEmptyHint, tvAttachmentName;
     private LinearLayout layoutAttachment;
+    private LinearLayout layoutContextBadge;
+    private ContextRingView viewContextRing;
+    private TextView tvContextPercent;
+    private JSONObject currentContextUsage = null;
     private LinearLayout layoutPendingInteraction, containerInteractionQuestions, layoutInteractionActions;
     private ScrollView scrollInteractionBody;
     private TextView tvInteractionHeader, btnToggleInteraction;
@@ -287,6 +291,13 @@ public class MainActivity extends AppCompatActivity {
         tvEmptyHint = findViewById(R.id.tvEmptyHint);
         tvAttachmentName = findViewById(R.id.tvAttachmentName);
         layoutAttachment = findViewById(R.id.layoutAttachment);
+        layoutContextBadge = findViewById(R.id.layoutContextBadge);
+        viewContextRing = findViewById(R.id.viewContextRing);
+        tvContextPercent = findViewById(R.id.tvContextPercent);
+        if (layoutContextBadge != null) {
+            layoutContextBadge.setOnClickListener(v ->
+                    ContextRingView.showDetailDialog(this, currentContextUsage, 0xFF1A73E8));
+        }
         layoutPendingInteraction = findViewById(R.id.layoutPendingInteraction);
         scrollInteractionBody = findViewById(R.id.scrollInteractionBody);
         containerInteractionQuestions = findViewById(R.id.containerInteractionQuestions);
@@ -510,6 +521,8 @@ public class MainActivity extends AppCompatActivity {
         }
         msgAdapter.setItems(new ArrayList<>());
         clearPendingInteraction();
+        currentContextUsage = null;
+        ContextRingView.bindBadge(layoutContextBadge, viewContextRing, tvContextPercent, null, 0xFF1A73E8);
         rvMessages.setVisibility(View.GONE);
         tvEmptyHint.setVisibility(View.VISIBLE);
         tvRunningBanner.setVisibility(View.GONE);
@@ -766,6 +779,8 @@ public class MainActivity extends AppCompatActivity {
                 String status = json.optString("status", "CASCADE_RUN_STATUS_IDLE");
                 boolean running = status.contains("RUNNING");
                 JSONObject pending = json.optJSONObject("pendingInteraction");
+                currentContextUsage = json.optJSONObject("contextUsage");
+                ContextRingView.bindBadge(layoutContextBadge, viewContextRing, tvContextPercent, currentContextUsage, 0xFF1A73E8);
 
                 String title = json.optString("title", "");
                 if (!title.isEmpty()) {

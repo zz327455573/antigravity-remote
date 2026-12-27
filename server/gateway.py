@@ -5,6 +5,7 @@ import secrets
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -1322,14 +1323,109 @@ def stop_conversation(cid: str, _: None = Depends(verify_token)):
     }
 
 
+_agy_context_cache_lock = threading.Lock()
+_agy_context_cache: Dict[str, Dict[str, Any]] = {}
+_AGY_CONTEXT_CACHE_MAX = 64
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        if val is None or val == "":
+            return default
+        return int(float(val))
+    except Exception:
+        return default
+
+
+def _extract_agy_context_usage(
+    target_hub: Optional[Dict[str, Any]],
+    cid: str,
+    step_count: Any,
+    last_modified: str,
+) -> Optional[Dict[str, Any]]:
+    if target_hub is None or not cid:
+        return None
+    cache_key = f"{step_count}|{last_modified}"
+    with _agy_context_cache_lock:
+        cached = _agy_context_cache.get(cid)
+        if cached and cached.get("key") == cache_key:
+            return cached.get("value")
+
+    result: Optional[Dict[str, Any]] = None
+    try:
+        traj = call_ls_rpc_on_hub(target_hub, "GetCascadeTrajectory", {"cascadeId": cid})
+        t = traj.get("trajectory") or {}
+        gm_list = t.get("generatorMetadata") or []
+        for item in reversed(gm_list):
+            cm = (item or {}).get("chatModel") or {}
+            if not isinstance(cm, dict):
+                continue
+            model_name = str(cm.get("modelDisplayName") or cm.get("responseModel") or cm.get("model") or "")
+            csm = cm.get("chatStartMetadata") or {}
+            cwm = csm.get("contextWindowMetadata") if isinstance(csm, dict) else None
+            if isinstance(cwm, dict) and _safe_int(cwm.get("maxContextTokens")) > 0:
+                used = _safe_int(cwm.get("estimatedTokensUsed"))
+                max_tok = _safe_int(cwm.get("maxContextTokens"))
+                breakdown: List[Dict[str, Any]] = []
+                tb = cwm.get("tokenBreakdown") or {}
+                for grp in (tb.get("groups") or []):
+                    if not isinstance(grp, dict):
+                        continue
+                    g_tok = _safe_int(grp.get("numTokens"))
+                    g_name = str(grp.get("name") or "").strip()
+                    if g_name and g_tok > 0:
+                        breakdown.append({"name": g_name, "tokens": g_tok})
+                pct = round(min(100.0, (used * 100.0) / max_tok), 1) if max_tok > 0 else 0.0
+                result = {
+                    "usedTokens": used,
+                    "maxTokens": max_tok,
+                    "percent": pct,
+                    "modelName": model_name,
+                    "breakdown": breakdown,
+                    "source": "native",
+                }
+                break
+
+            usage = cm.get("usage")
+            if isinstance(usage, dict):
+                inp = _safe_int(usage.get("inputTokens"))
+                cache_r = _safe_int(usage.get("cacheReadTokens"))
+                out = _safe_int(usage.get("outputTokens"))
+                total_used = inp + cache_r + out
+                if total_used > 0:
+                    max_tok = 512000
+                    pct = round(min(100.0, (total_used * 100.0) / max_tok), 1)
+                    result = {
+                        "usedTokens": total_used,
+                        "maxTokens": max_tok,
+                        "percent": pct,
+                        "modelName": model_name,
+                        "breakdown": [],
+                        "source": "usage_fallback",
+                    }
+                    break
+    except Exception:
+        result = None
+
+    with _agy_context_cache_lock:
+        if len(_agy_context_cache) >= _AGY_CONTEXT_CACHE_MAX:
+            oldest = next(iter(_agy_context_cache))
+            _agy_context_cache.pop(oldest, None)
+        _agy_context_cache[cid] = {"key": cache_key, "value": result}
+    return result
+
+
 @app.get("/api/conversations/{cid}/messages")
 def get_conversation_messages(cid: str, _: None = Depends(verify_token)):
     status = "CASCADE_RUN_STATUS_IDLE"
     title = ""
     workspace = ""
     pending_interaction: Optional[Dict[str, Any]] = None
+    context_usage: Optional[Dict[str, Any]] = None
     target_hub: Optional[Dict[str, Any]] = None
     is_live = False
+    live_step_count: Any = 0
+    live_last_mod = ""
     try:
         target_hub = find_hub_for_conversation(cid)
         if target_hub is not None:
@@ -1339,6 +1435,8 @@ def get_conversation_messages(cid: str, _: None = Depends(verify_token)):
                 is_live = True
                 status = info.get("status", status)
                 title = info.get("summary", "")
+                live_step_count = info.get("stepCount", 0)
+                live_last_mod = str(info.get("lastModifiedTime") or "")
                 workspaces = (info.get("trajectoryMetadata") or {}).get("workspaces") or []
                 if workspaces:
                     workspace = uri_to_win_path(workspaces[0].get("workspaceFolderAbsoluteUri", ""))
@@ -1350,6 +1448,8 @@ def get_conversation_messages(cid: str, _: None = Depends(verify_token)):
                 is_live = True
                 status = info.get("status", status)
                 title = info.get("summary", "")
+                live_step_count = info.get("stepCount", 0)
+                live_last_mod = str(info.get("lastModifiedTime") or "")
                 workspaces = (info.get("trajectoryMetadata") or {}).get("workspaces") or []
                 if workspaces:
                     workspace = uri_to_win_path(workspaces[0].get("workspaceFolderAbsoluteUri", ""))
@@ -1362,6 +1462,10 @@ def get_conversation_messages(cid: str, _: None = Depends(verify_token)):
             if waiting:
                 ask_items = [w for w in waiting if w.get("type") == "ask_question"]
                 pending_interaction = ask_items[0] if ask_items else waiting[0]
+        except Exception:
+            pass
+        try:
+            context_usage = _extract_agy_context_usage(target_hub, cid, live_step_count, live_last_mod)
         except Exception:
             pass
 
@@ -1465,6 +1569,7 @@ def get_conversation_messages(cid: str, _: None = Depends(verify_token)):
         "workspace": workspace,
         "messages": messages,
         "pendingInteraction": pending_interaction,
+        "contextUsage": context_usage,
     }
 
 
